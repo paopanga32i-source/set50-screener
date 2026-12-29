@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SET50 Buy Scanner</title>
+<meta name="claude:search" content="Stock screener for the 50 SET50 stocks. It looks for buy signals when price is above EMA45 just after the average stops being flat. It lists only stocks with a buy signal on the latest bar, with a grid of candlestick charts and adjustable indicator settings.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anuphan:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;/* Yale Blue #0f3b59, Cool Steel #7d929e, Dust Grey #dbd4cc, Goldenrod #dba12c, Dark Coffee #3e251e */
+--bg:light-dark(#dbd4cc,#21130f);--ink:light-dark(#3e251e,#e6e0d9);--soft:light-dark(#5e463d,#b3bfc6);--line:light-dark(#b3b1ad,#4d3a33);--band:#0f3b59;--panel:light-dark(#ebe7e1,#3e251e);--hot:#dba12c;--pick:light-dark(#0f3b59,#7d929e);--onpick:light-dark(#f1ede8,#21130f);--up:light-dark(#09613a,#6fcf9b);--down:light-dark(#a3261d,#ff9a8c);--flat:light-dark(#bec1c0,#46433f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Anuphan,"Noto Sans Thai",system-ui,sans-serif;overflow-x:clip;font-variant-numeric:tabular-nums}
+.in{max-width:1240px;margin:auto;padding:0 16px}
+button,select,input{font:inherit;color:inherit;min-height:44px}
+button{cursor:pointer;border:0;background:none}
+:focus-visible{outline:3px solid var(--pick);outline-offset:2px}
+.pos{color:var(--up)}.neg{color:var(--down)}[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{background:var(--band);color:#f1ede8;padding:14px 0 20px}
+nav{display:flex;gap:4px;margin:0 -10px 10px}
+nav a{padding:10px;color:inherit;text-decoration:none;font-weight:500;border-bottom:3px solid transparent}
+nav :focus-visible,#names :focus-visible{outline-color:#f1ede8}nav a[aria-current]{border-color:var(--hot);font-weight:700}
+h1{font-size:clamp(32px,6vw,46px);line-height:1.1;margin:0 0 8px;font-weight:700;text-wrap:balance}
+header p{margin:0;max-width:65ch}
+#names{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+#names button{background:var(--hot);color:#0f3b59;font-weight:700;padding:0 16px;border-radius:22px}
+#demo{background:#3e251e;color:#dbd4cc;padding:8px 0;font-weight:500}
+</style>
+<div id="demo" hidden><div class="in">ตัวอย่างหน้าตา: ชื่อหุ้นและราคาในหน้านี้เป็นข้อมูลสมมติทั้งหมด</div></div>
+<header><div class="in">
+  <nav aria-label="หน้า"><a href="#scan" id="nav-scan">สแกน</a><a href="#charts" id="nav-charts">Multichart</a></nav>
+  <h1 id="head" aria-live="polite">กำลังโหลดราคา SET50</h1>
+  <p id="sub">รอสักครู่</p>
+  <div id="names"></div>
+</div></header>
+
+<style>
+#bar{padding:14px 0;border-bottom:1px solid var(--line)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#charts .row{margin-top:10px}
+label{display:flex;align-items:center;gap:8px;color:var(--soft);font-size:15px}
+select,input{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:0 10px;color:var(--ink);font-size:16px}
+#set label{justify-content:space-between}#set input{width:96px}
+details{margin-top:8px}summary{cursor:pointer;padding:10px 0;font-weight:500}
+.sets{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:10px 28px;padding-bottom:6px}
+.btn{border:1.5px solid var(--pick);border-radius:8px;padding:0 16px;font-weight:600}
+</style>
+<div id="bar"><div class="in">
+  <div class="row">
+    <button class="btn" id="reload">โหลดราคาใหม่</button>
+  </div>
+  <details id="set"><summary>ค่า indicator</summary><div class="sets">
+    <label for="ema">EMA Length <input id="ema" type="number" min="2" max="200" step="1"></label>
+    <label for="look">Flat Lookback <input id="look" type="number" min="1" max="50" step="1"></label>
+    <label for="thr">Flat Threshold <input id="thr" type="number" min="0.001" max="1" step="0.001"></label>
+    <label for="atr">ATR Length <input id="atr" type="number" min="1" max="100" step="1"></label>
+    <label for="rsi">RSI Length <input id="rsi" type="number" min="2" max="100" step="1"></label>
+    <label for="post">แท่งหลัง Flat <input id="post" type="number" min="1" max="50" step="1"></label>
+    <button class="btn" id="reset">กลับค่าเริ่มต้น</button>
+  </div></details>
+</div></div>
+
+<style>
+main{padding:8px 0 40px;min-height:40vh}
+.item{padding:14px 0 18px;border-bottom:1px solid var(--line)}
+.top{display:grid;grid-template-columns:1.1fr 1fr 1fr;gap:2px 12px;width:100%;text-align:start;align-items:center;padding:0}
+.top b{font-size:20px}.item small,.cell small{display:block;color:var(--soft);font-size:14px}.top .r{text-align:end}
+.tag{display:inline-block;padding:1px 9px;border-radius:12px;background:var(--hot);color:#0f3b59;font-size:14px;font-weight:600}
+.item canvas{width:100%;height:340px;display:block;cursor:pointer}
+.mid{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:6px 0;flex-wrap:wrap}
+.tf{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;width:max-content}
+.tf button{padding:0 16px}.tf button[aria-pressed=true]{background:var(--pick);color:var(--onpick);font-weight:600}
+@media(min-width:760px){.item canvas{height:430px}}
+#upbox,#flatbox{padding-top:28px}#upbox h2,#flatbox h2{font-size:26px;line-height:1.2;margin:0 0 4px}#upbox>p,#flatbox>p{margin:0 0 10px;color:var(--soft);font-size:15px}
+.names{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));column-gap:32px}
+.names button{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:12px;align-items:center;text-align:start;padding:9px 0;border-bottom:1px solid var(--line)}
+.names b{font-size:17px}.names small{display:block;color:var(--soft);font-size:14px}.names .r{text-align:end}
+#grid{display:grid;gap:12px;grid-template-columns:repeat(var(--cols),minmax(0,1fr));padding-top:12px}
+.cell{background:var(--panel);border-radius:10px;padding:10px;text-align:start}
+.cell .t{display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap;align-items:baseline}
+.cell .t{width:100%;text-align:start;padding:0}.cell canvas{cursor:pointer;width:100%;height:var(--ch);display:block;margin-top:6px}
+.none{padding:36px 0;max-width:52ch}
+#warn{color:var(--down);margin:12px 0 0}
+</style>
+<main class="in">
+  <p id="warn" hidden></p>
+  <section id="scan"><div id="list"></div>
+    <div id="flatbox" hidden><h2 id="flath"></h2><p>กลุ่มกำลังพักตัว รอ breakout: เส้น EMA แบนอยู่ (เส้นสีดำในกราฟ) เรียงตัวที่ราคาอยู่เหนือ EMA ไว้ก่อน แตะชื่อเพื่อดูกราฟ</p><div id="flats" class="names"></div></div>
+    <div id="upbox" hidden><h2 id="uph"></h2><p>EMA ไม่แบน และราคาปิดอยู่เหนือ EMA เรียงตัวที่เพิ่งเข้ากลุ่มไว้ก่อน แตะชื่อเพื่อดูกราฟ</p><div id="ups" class="names"></div></div></section>
+  <section id="charts" hidden>
+    <div class="row"><label>ช่วงเวลา <select id="bars"><option value="60">60 แท่ง</option><option value="120">120 แท่ง</option><option value="250">250 แท่ง</option></select></label>
+    <label>คอลัมน์ <select id="cols"><option>1</option><option>2</option><option>3</option><option>4</option></select></label></div>
+    <div id="grid"></div>
+  </section>
+</main>
+
+<style>
+footer{background:var(--panel);padding:20px 0 32px;font-size:15px}footer p{margin:0 0 8px;max-width:75ch}
+dialog{width:min(1000px,100vw);max-width:100vw;max-height:100dvh;border:0;border-radius:14px;padding:16px;background:var(--bg);color:var(--ink)}
+dialog::backdrop{background:#0009}
+.dh{display:flex;justify-content:space-between;gap:10px;align-items:start}.dh h2{margin:0;font-size:28px;line-height:1.15}
+#big{width:100%;height:min(58dvh,560px);display:block;touch-action:pan-y;margin:8px 0}
+#read{min-height:3em;margin:4px 0;font-size:15px;color:var(--soft)}
+</style>
+<footer><div class="in">
+  <p><b>B ออกเมื่อไร:</b> EMA เคยแบน แล้วเลิกแบนมาไม่เกินจำนวนแท่งที่ตั้งไว้ และราคาปิดอยู่เหนือ EMA แอปแสดงเฉพาะหุ้นที่มี B บนแท่งล่าสุดของกราฟ Day พื้นเทาในกราฟคือช่วงที่ EMA แบน</p>
+  <p>ใช้รายชื่อ SET50 รอบ 1 ม.ค. ถึง 30 มิ.ย. 2570 ราคาจาก Yahoo Finance อาจล่าช้าหรือคลาดเคลื่อน สัญญาณของวันนี้เปลี่ยนได้จนกว่าตลาดปิด</p>
+  <p><b>% ปันผล:</b> เงินปันผลที่ขึ้น XD ใน 12 เดือนที่ผ่านมา รวมปันผลพิเศษ หารด้วยราคาล่าสุด เป็นตัวเลขย้อนหลัง ปีหน้าอาจจ่ายไม่เท่าเดิม</p>
+  <p>เป็นเครื่องมือคัดกรอง ไม่ใช่คำแนะนำการลงทุน</p>
+</div></footer>
+<dialog id="dlg" aria-labelledby="dt">
+  <div class="dh"><div><h2 id="dt"></h2><div id="dp"></div></div><button class="btn" id="close">ปิด</button></div>
+  <div id="dtf" style="margin-top:8px"></div><canvas id="big"></canvas><p id="read"></p>
+  <div class="row"><button class="btn" id="prev">ก่อนหน้า</button><button class="btn" id="next">ถัดไป</button><a id="tv" target="_blank" rel="noopener" style="color:inherit;padding:10px">เปิดใน TradingView</a></div>
+</dialog>
+
+<script src="signal.js"></script>
+<script>
+{
+const DEMO = false;
+const SECT = {"ธนาคาร":"BBL KBANK KKP KTB SCB TCAP TISCO TTB","การเงิน":"KTC MTC","พลังงาน":"BANPU BCP EGCO GPSC GULF IRPC OR PTT PTTEP RATCH SPRC TOP","ปิโตรเคมี":"IVL PTTGC","พาณิชย์":"BJC COM7 CPALL CRC HMPRO","อาหาร":"CBG CPF TFG TU","โรงพยาบาล":"BDMS BH","สื่อสาร":"ADVANC TRUE","อิเล็กทรอนิกส์":"CCET DELTA KCE","อสังหาฯ":"AWC CPN WHA","ขนส่ง":"AOT BEM THAI","ท่องเที่ยว":"CENTEL MINT","วัสดุก่อสร้าง":"SCC","บรรจุภัณฑ์":"SCGP"};
+const sector = {};
+for (const [k, v] of Object.entries(SECT)) v.split(" ").forEach(s => sector[s] = k);
+const BASE = {ema:45, look:10, thr:.04, atr:10, rsi:14, post:5, mode:"D", bars:120, cols:innerWidth < 700 ? 1 : 3};
+const $ = id => document.getElementById(id);
+let p = {...BASE}, raw = [], res = [], shown = [], ups = [], flats = [], deck = [], cur = 0, hover = null, failed = [];
+try { Object.assign(p, JSON.parse(localStorage.getItem("set50buy") || "{}")); } catch {}
+p.mode = "D"; // the scan is always on day bars; each chart can switch to week
+p.within = 1; // only stocks with B on the latest bar, as in the Pine script
+const save = () => { try { localStorage.setItem("set50buy", JSON.stringify(p)); } catch {} };
+const num = x => x.toLocaleString("en-US", {minimumFractionDigits:2, maximumFractionDigits:2});
+const pct = x => (x >= 0 ? "+" : "") + x.toFixed(2) + "%";
+const sign = x => x >= 0 ? "pos" : "neg";
+const day = d => new Date(d + "T00:00:00Z").toLocaleDateString("th-TH", {day:"numeric", month:"short", year:"2-digit", timeZone:"UTC"});
+const css = n => { const t = document.createElement("i"); t.style.color = `var(--${n})`; document.body.append(t); const c = getComputedStyle(t).color; t.remove(); return c; };
+let ink = {};
+const colours = () => { for (const n of ["ink","soft","line","up","down","flat","hot","bg","pick"]) ink[n] = css(n); };
+
+function draw(cv, r, bars, big) {
+  const W = cv.clientWidth, H = cv.clientHeight, dpr = Math.min(devicePixelRatio || 1, 2);
+  if (!W || !H) return;
+  cv.width = W * dpr; cv.height = H * dpr;
+  const g = cv.getContext("2d"); g.scale(dpr, dpr);
+  const mini = H < 80, n0 = Math.max(0, r.n - bars), m = r.n - n0;
+  const right = mini ? 0 : 50, rh = mini ? 0 : Math.round(H * .24), bottom = mini ? 0 : 20 + rh + 14, top = mini ? 2 : 22;
+  const w = W - right, step = w / m, y0 = top, h = H - top - bottom;
+  let lo = Infinity, hi = -Infinity;
+  for (let i = n0; i < r.n; i++) { lo = Math.min(lo, r.b.l[i], r.e[i] || Infinity); hi = Math.max(hi, r.b.h[i], r.e[i] || -Infinity); }
+  const Y = v => y0 + h - (v - lo) / (hi - lo || 1) * h, X = i => (i - n0 + .5) * step;
+  g.fillStyle = ink.flat;
+  for (let i = n0; i < r.n; i++) if (r.flat[i]) g.fillRect((i - n0) * step, 0, step + .5, H - bottom);
+  g.font = "13px Anuphan,system-ui"; g.textBaseline = "middle";
+  if (!mini) for (let k = 0; k <= 3; k++) {
+    const v = lo + (hi - lo) * k / 3;
+    g.strokeStyle = ink.line; g.lineWidth = 1; g.beginPath(); g.moveTo(0, Y(v)); g.lineTo(w, Y(v)); g.stroke();
+    g.fillStyle = ink.soft; g.textAlign = "left"; g.fillText(v.toFixed(v < 10 ? 2 : 1), w + 5, Y(v));
+  }
+  const bw = Math.max(1, step * .65);
+  if (mini) { g.strokeStyle = ink.ink; g.lineWidth = 1.2; g.beginPath(); for (let i = n0; i < r.n; i++) g.lineTo(X(i), Y(r.b.c[i])); g.stroke(); }
+  else for (let i = n0; i < r.n; i++) {
+    const up = r.b.c[i] >= r.b.o[i], a = Y(Math.max(r.b.o[i], r.b.c[i])), z = Y(Math.min(r.b.o[i], r.b.c[i]));
+    g.fillStyle = up ? ink.up : ink.down;
+    g.fillRect(X(i) - .5, Y(r.b.h[i]), 1, Y(r.b.l[i]) - Y(r.b.h[i])); g.fillRect(X(i) - bw / 2, a, bw, Math.max(1, z - a));
+  }
+  g.lineWidth = mini ? 1.5 : 2.2;
+  for (let i = n0 + 1; i < r.n; i++) {
+    if (isNaN(r.e[i - 1])) continue;
+    g.strokeStyle = r.flat[i] ? ink.ink : r.green[i] ? ink.up : ink.down;
+    g.beginPath(); g.moveTo(X(i - 1), Y(r.e[i - 1])); g.lineTo(X(i), Y(r.e[i])); g.stroke();
+  }
+  for (let i = n0; i < r.n; i++) if (r.buy[i]) {
+    const y = Y(r.b.h[i]) - (mini ? 3 : 7);
+    g.fillStyle = ink.hot; g.beginPath(); g.arc(X(i), y, mini ? 1.8 : 3.6, 0, 7); g.fill(); g.strokeStyle = ink.ink; g.lineWidth = 1; g.stroke();
+    if (!mini && r.first[i]) { g.font = "700 14px Anuphan,system-ui"; g.fillStyle = ink.ink; g.textAlign = "center"; g.fillText("B", Math.max(6, X(i)), y - 10); g.font = "13px Anuphan,system-ui"; }
+  }
+  if (!mini) {
+    g.fillStyle = ink.soft; if (w > 160) { g.textAlign = "left"; g.fillText(day(r.b.d[n0]), 0, H - 8); }
+    g.textAlign = "right"; g.fillText(day(r.b.d[r.n - 1]), w, H - 8);
+  }
+  if (!mini) {
+    const b0 = H - 20, R = v => b0 - v / 100 * rh;
+    g.fillStyle = ink.flat; g.fillRect(0, R(70), w, R(30) - R(70));
+    g.strokeStyle = ink.line; g.lineWidth = 1;
+    for (const v of [70, 30]) { g.beginPath(); g.moveTo(0, R(v)); g.lineTo(w, R(v)); g.stroke(); g.fillStyle = ink.soft; g.textAlign = "left"; g.fillText(v, w + 5, R(v)); }
+    g.strokeStyle = ink.pick; g.lineWidth = 1.6; g.beginPath();
+    for (let i = n0; i < r.n; i++) if (!isNaN(r.rsi[i])) g.lineTo(X(i), R(r.rsi[i]));
+    g.stroke();
+    g.fillStyle = ink.ink; g.textAlign = "left"; g.fillText(`RSI ${p.rsi}  ${isNaN(r.rsi[r.n - 1]) ? "-" : r.rsi[r.n - 1].toFixed(1)}`, 2, b0 - rh - 4);
+  }
+  if (big && hover != null) {
+    const i = Math.min(r.n - 1, Math.max(n0, n0 + Math.floor(hover / step)));
+    g.strokeStyle = ink.ink; g.lineWidth = 1; g.beginPath(); g.moveTo(X(i), 0); g.lineTo(X(i), H - 20); g.stroke();
+    info(r, i);
+  }
+}
+function info(r, i) {
+  const b = r.b;
+  $("read").textContent = `${day(b.d[i])}  O ${num(b.o[i])}  H ${num(b.h[i])}  L ${num(b.l[i])}  C ${num(b.c[i])}  EMA${p.ema} ${isNaN(r.e[i]) ? "-" : num(r.e[i])}  RSI ${isNaN(r.rsi[i]) ? "-" : r.rsi[i].toFixed(1)}${r.buy[i] ? "  มีสัญญาณ B" : r.flat[i] ? "  EMA แบน" : ""}`;
+}
+const eye = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { eye.unobserve(e.target); paint(e.target); } }), {rootMargin:"300px"});
+const paint = cv => { const r = chartOf(cv.dataset.s); if (r) draw(cv, r, p.bars); };
+let tf = {}, week = {};
+const chartOf = s => tf[s] !== "W" ? res.find(x => x.s === s) : week[s] ||= analyse(raw.find(b => b.s === s), {...p, mode:"W"});
+const tfBtn = s => `<div class="tf" role="group" aria-label="Timeframe ${s}">${[["D","Day"],["W","Week"]].map(([k, n]) => `<button data-tf="${k}" data-s="${s}" aria-pressed="${(tf[s] || "D") === k}">${n}</button>`).join("")}</div>`;
+const label = r => `B แท่งที่ ${r.n - r.startB}`;
+// symbols come only from the lists in this file, so they are safe in markup
+const yld = r => r.yld ? `ปันผล ${r.yld.toFixed(2)}%` : "ไม่พบปันผล";
+const lastB = r => r.startB < 0 ? "ยังไม่มี B" : `B แรก ${day(r.b.d[r.startB])}`;
+
+function render() {
+  shown = res.filter(r => r.state === "buy").sort((a, b) => b.startB - b.n - (a.startB - a.n) || a.s.localeCompare(b.s));
+  const none = `<p class="none">ไม่มีหุ้นที่มี B บนแท่งล่าสุด</p>`;
+  const page = location.hash === "#charts" ? "charts" : "scan";
+  for (const k of ["scan","charts"]) { $(k).hidden = k !== page; k === page ? $("nav-" + k).setAttribute("aria-current", "page") : $("nav-" + k).removeAttribute("aria-current"); }
+  $("list").innerHTML = page !== "scan" || !res.length ? "" : shown.map((r, i) => `<article class="item"><button class="top" data-i="${i}" aria-label="ขยายกราฟ ${r.s}"><span><b>${r.s}</b><small>${sector[r.s] || ""}</small><small>${yld(r)}</small></span><span class="r">${num(r.close)}<small class="${sign(r.chg)}">${pct(r.chg)}</small></span><span class="r"><span class="tag">${label(r)}</span></span></button><div class="mid">${tfBtn(r.s)}<small>${lastB(r)}  ตั้งแต่ B <span class="${sign(r.sinceB)}">${pct(r.sinceB)}</span></small></div><canvas data-i="${i}" data-s="${r.s}"></canvas></article>`).join("") || none;
+  // same condition as emaGreen in the Pine script, on the latest day bar
+  ups = res.filter(r => r.green[r.n - 1]).map(r => ({r, run: r.n - 1 - r.green.lastIndexOf(false)})).sort((a, b) => a.run - b.run || a.r.s.localeCompare(b.r.s));
+  $("upbox").hidden = !res.length;
+  $("uph").textContent = `กลุ่มขาขึ้น ${ups.length} ตัว`;
+  $("ups").innerHTML = ups.map(({r, run}, i) => `<button data-i="${i}"><span><b>${r.s}</b>${r.state === "buy" ? ' <span class="tag">B</span>' : ""}<small>${sector[r.s] || ""}</small><small>${yld(r)}</small></span><span class="r">${num(r.close)}<small class="${sign(r.chg)}">${pct(r.chg)}</small></span><span class="r"><small>ขาขึ้นมา</small>${run} แท่ง</span></button>`).join("") || '<p class="none">ตอนนี้ไม่มีหุ้นในกลุ่มขาขึ้น</p>';
+  // same condition as emaFlat (black EMA) in the Pine script, on the latest day bar
+  flats = res.filter(r => r.flat[r.n - 1]).map(r => ({r, run: r.n - 1 - r.flat.lastIndexOf(false), above: r.close > r.e[r.n - 1]})).sort((a, b) => b.above - a.above || b.run - a.run || a.r.s.localeCompare(b.r.s));
+  $("flatbox").hidden = !res.length;
+  $("flath").textContent = `กำลังพักตัว ${flats.length} ตัว`;
+  $("flats").innerHTML = flats.map(({r, run, above}, i) => `<button data-i="${i}"><span><b>${r.s}</b><small>${sector[r.s] || ""}</small><small>${yld(r)}</small></span><span class="r">${num(r.close)}<small class="${sign(r.chg)}">${pct(r.chg)}</small></span><span class="r"><small>${above ? "เหนือ EMA" : "ใต้ EMA"}</small>พักมา ${run} แท่ง</span></button>`).join("") || '<p class="none">ตอนนี้ไม่มีหุ้นที่กำลังพักตัว</p>';
+  document.documentElement.style.setProperty("--cols", p.cols);
+  document.documentElement.style.setProperty("--ch", p.cols >= 2 && innerWidth < 700 ? "230px" : "310px");
+  $("grid").innerHTML = page !== "charts" || !res.length ? "" : shown.map((r, i) => `<article class="cell"><button class="t" data-i="${i}" aria-label="ขยายกราฟ ${r.s}"><b>${r.s}</b><span>${num(r.close)} <span class="${sign(r.chg)}">${pct(r.chg)}</span></span></button><div class="mid">${tfBtn(r.s)}<small>${label(r)}<br>${yld(r)}</small></div><canvas data-i="${i}" data-s="${r.s}"></canvas></article>`).join("") || `<div style="grid-column:1/-1">${none}</div>`;
+  document.querySelectorAll("main canvas").forEach(c => eye.observe(c));
+  if (!res.length) return;
+  const hits = shown;
+  $("head").textContent = hits.length ? `${hits.length} ตัวออกสัญญาณ Buy` : "ยังไม่มีหุ้นออกสัญญาณ Buy";
+  const last = res.map(r => r.b.d[r.n - 1]).sort().at(-1), fresh = raw.map(b => b.d.at(-1)).sort().at(-1);
+  $("sub").textContent = `สแกน ${res.length} ตัว ด้วย EMA${p.ema} บนกราฟ Day ราคาถึง ${day(fresh || last)}`;
+  $("names").innerHTML = hits.map(r => `<button data-s="${r.s}">${r.s}</button>`).join("");
+}
+function calc() { colours(); week = {}; res = raw.map(b => analyse(b, p)); render(); }
+
+function open(i, from = deck) { deck = from; cur = i; hover = null; const r = deck[i]; if (!r) return;
+  $("dt").textContent = r.s; $("dp").textContent = `${num(r.close)}  ${pct(r.chg)}  ${r.state === "buy" ? label(r) : r.state === "flat" ? "กำลังพักตัว" : "ขาขึ้น"}  ห่าง EMA ${r.dist.toFixed(1)} ATR  ${yld(r)}`;
+  $("tv").href = "https://www.tradingview.com/chart/?symbol=SET:" + r.s; $("tv").hidden = DEMO;
+  if (!$("dlg").open) $("dlg").showModal(); $("dtf").innerHTML = tfBtn(r.s); big(); }
+function big() { const r = chartOf(deck[cur].s); if (hover == null) info(r, r.n - 1); draw($("big"), r, p.bars, true); }
+const go = d => open((cur + d + deck.length) % deck.length);
+
+function sample() {
+  let seed = 11; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  return Array.from({length:50}, (_, k) => {
+    const b = {s:"DEMO" + String(k + 1).padStart(2, "0"), d:[], o:[], h:[], l:[], c:[], v:[]};
+    let x = 8 + rnd() * 90, drift = 0, t = Date.UTC(2024, 0, 2) + 0;
+    while (b.d.length < 760) {
+      const dt = new Date(t); t += 864e5; if (dt.getUTCDay() % 6 === 0) continue;
+      if (rnd() < .03) drift = (rnd() - .48) * .009;
+      const o = x * (1 + (rnd() - .5) * .008); x = Math.max(1, x * (1 + drift + (rnd() - .5) * .026));
+      b.d.push(dt.toISOString().slice(0, 10)); b.o.push(o); b.c.push(x); b.h.push(Math.max(o, x) * (1 + rnd() * .008)); b.l.push(Math.min(o, x) * (1 - rnd() * .008)); b.v.push(0);
+    }
+    b.div = k % 9 ? x * (1 + k * 7 % 60 / 10) / 100 : 0;
+    return b;
+  });
+}
+async function load() {
+  $("reload").disabled = true; $("warn").hidden = true;
+  if (DEMO) { raw = sample(); $("demo").hidden = false; }
+  else {
+    const all = Object.keys(sector).sort(), got = []; let done = 0; failed = [];
+    $("head").textContent = "กำลังโหลดราคา SET50";
+    await Promise.all(Array.from({length:5}, async (_, k) => {
+      const part = all.slice(k * 10, k * 10 + 10);
+      try {
+        const r = await fetch("/api/prices?s=" + part.join(",")); if (!r.ok) throw 0;
+        for (const x of (await r.json()).stocks) x.error ? failed.push(x.s) : got.push(x);
+      } catch { failed.push(...part); }
+      done += part.length; $("sub").textContent = `โหลดแล้ว ${done} จาก ${all.length} ตัว`;
+    }));
+    if (got.length) raw = got;
+    if (failed.length) { $("warn").hidden = false; $("warn").textContent = got.length ? `โหลดไม่ได้ ${failed.length} ตัว จึงไม่ได้สแกน: ${failed.sort().join(", ")}` : raw.length ? "โหลดราคาใหม่ไม่สำเร็จ กำลังแสดงราคาชุดเดิม" : "โหลดราคาไม่ได้ กด “โหลดราคาใหม่” อีกครั้ง"; }
+    if (!raw.length) { $("head").textContent = "ยังโหลดราคาไม่ได้"; $("sub").textContent = "ยังไม่ได้สแกนหุ้นตัวใด"; }
+  }
+  $("reload").disabled = false; calc();
+}
+
+const FIELDS = ["ema","look","thr","atr","rsi","post"], fill = () => [...FIELDS, "bars","cols"].forEach(k => $(k).value = p[k]);
+for (const k of FIELDS) $(k).addEventListener("change", e => {
+  const el = e.target, v = +el.value;
+  if (el.value === "" || v < +el.min || v > +el.max || (k !== "thr" && v % 1)) { el.value = p[k]; return; }
+  p[k] = v; save(); calc(); });
+for (const k of ["bars","cols"]) $(k).onchange = e => { p[k] = +e.target.value; save(); render(); };
+$("reset").onclick = () => { for (const k of FIELDS) p[k] = BASE[k]; save(); fill(); calc(); };
+$("reload").onclick = load;
+const pick = e => { const b = e.target.closest("[data-i]"); if (b) open(+b.dataset.i, shown); };
+$("ups").onclick = e => { const b = e.target.closest("[data-i]"); if (b) open(+b.dataset.i, ups.map(x => x.r)); };
+$("list").onclick = pick; $("grid").onclick = pick;
+$("flats").onclick = e => { const b = e.target.closest("[data-i]"); if (b) open(+b.dataset.i, flats.map(x => x.r)); };
+$("names").onclick = e => { const b = e.target.closest("button"); if (!b) return; open(shown.findIndex(r => r.s === b.dataset.s), shown); };
+$("close").onclick = () => $("dlg").close(); $("prev").onclick = () => go(-1); $("next").onclick = () => go(1);
+$("dlg").onkeydown = e => { if (e.key === "ArrowLeft") go(-1); if (e.key === "ArrowRight") go(1); };
+for (const t of ["pointermove","pointerdown"]) $("big").addEventListener(t, e => { hover = e.offsetX; big(); });
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-tf]"); if (!b) return;
+  const {s, tf:k} = b.dataset; tf[s] = k; hover = null;
+  document.querySelectorAll(`[data-tf][data-s="${s}"]`).forEach(x => x.setAttribute("aria-pressed", x.dataset.tf === k));
+  document.querySelectorAll(`main canvas[data-s="${s}"]`).forEach(paint);
+  if ($("dlg").open) big();
+});
+addEventListener("hashchange", render);
+let lastW = innerWidth; addEventListener("resize", () => { if (innerWidth !== lastW) { lastW = innerWidth; if (res.length) { render(); if ($("dlg").open) big(); } } });
+const recolour = () => { colours(); if (res.length) render(); };
+new MutationObserver(recolour).observe(document.documentElement, {attributes:true, attributeFilter:["data-theme"]});
+matchMedia("(prefers-color-scheme:dark)").addEventListener("change", recolour);
+fill(); load();
+}
+</script>
+</body>
+</html>
